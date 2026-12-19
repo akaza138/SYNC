@@ -43,13 +43,13 @@ export default function Dashboard() {
           body: JSON.stringify({ text: transcript }),
         });
         const data = await res.json();
-        if (data.tokens && Array.isArray(data.tokens)) {
+        if (res.ok && Array.isArray(data.tokens)) {
           setAiTokens(data.tokens);
         } else {
-          setAiTokens(tokens); // fallback
+          setAiTokens([]); // fall back to the local tokenizer
         }
       } catch {
-        setAiTokens(tokens); // fallback to local
+        setAiTokens([]); // fall back to the local tokenizer
       } finally {
         setIsTranslating(false);
       }
@@ -69,6 +69,12 @@ export default function Dashboard() {
     () => activeTokens.filter(t => !(t.length === 1 && /[A-Z]/.test(t))),
     [activeTokens]
   );
+  // Position of each word token inside activeTokens, so the avatar's index maps to the right chip
+  const wordTokenPositions = useMemo(
+    () => activeTokens.flatMap((t, i) => (t.length === 1 && /[A-Z]/.test(t) ? [] : [i])),
+    [activeTokens]
+  );
+  const highlightedTokenIndex = activeTokenIndex >= 0 ? wordTokenPositions[activeTokenIndex] ?? -1 : -1;
 
   const msPerLetter = Math.round(900 / playSpeed);
 
@@ -228,7 +234,7 @@ export default function Dashboard() {
               </div>
             )}
             {activeTokens.map((token, i) => (
-              <span key={i} className={`token ${i === activeTokenIndex ? 'active' : ''}`}>
+              <span key={i} className={`token ${i === highlightedTokenIndex ? 'active' : ''}`}>
                 {token}
               </span>
             ))}

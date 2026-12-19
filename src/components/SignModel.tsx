@@ -1,8 +1,10 @@
 'use client';
 
 import { useGLTF, useAnimations } from '@react-three/drei';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import * as THREE from 'three';
+
+const MODEL_URL = 'https://s3-us-west-2.amazonaws.com/s.cdpn.io/1376484/stacy_lightweight.glb';
 
 interface SignModelProps {
     tokens: string[];
@@ -15,19 +17,33 @@ interface SignModelProps {
     color?: string;
 }
 
+/** Length of the shared prefix of two token lists. */
+const commonPrefixLength = (a: string[], b: string[]) => {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    return i;
+};
+
 export default function SignModel({ tokens, playSpeed, onTokenFinished, color }: SignModelProps) {
-    const { scene, animations } = useGLTF('https://s3-us-west-2.amazonaws.com/s.cdpn.io/1376484/stacy_lightweight.glb');
+    const { scene, animations } = useGLTF(MODEL_URL);
     const { actions, mixer } = useAnimations(animations, scene);
 
-    const [activeIdx, setActiveIdx] = useState(-1);
     const queue = useRef<string[]>([]);
     const currentIdx = useRef(-1);
     const isProcessing = useRef(false);
+    const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+    // Keep the latest props in refs so timer callbacks never see stale values
+    const playSpeedRef = useRef(playSpeed);
+    const onTokenFinishedRef = useRef(onTokenFinished);
+    useEffect(() => {
+        playSpeedRef.current = playSpeed;
+        onTokenFinishedRef.current = onTokenFinished;
+    }, [playSpeed, onTokenFinished]);
 
     useEffect(() => {
-        if (typeof window !== 'undefined' && animations.length > 0) {
-            (window as any).availableAnimations = animations.map(a => a.name);
-            console.log('[SignModel] Stacy Animations:', (window as any).availableAnimations);
+        if (process.env.NODE_ENV !== 'production' && animations.length > 0) {
+            console.log('[SignModel] Stacy Animations:', animations.map(a => a.name));
         }
         // Apply optional color tint to all mesh materials
         if (color && scene) {
@@ -42,78 +58,108 @@ export default function SignModel({ tokens, playSpeed, onTokenFinished, color }:
         }
     }, [animations, color, scene]);
 
+    const schedule = useCallback((fn: () => void, ms: number) => {
+        timers.current.push(setTimeout(fn, ms));
+    }, []);
+
+    const clearTimers = useCallback(() => {
+        timers.current.forEach(clearTimeout);
+        timers.current = [];
+    }, []);
+
+    const pickAnimation = useCallback((token: string) => {
+        const byName = (part: string) => animations.find(a => a.name.toLowerCase().includes(part))?.name;
+        const upper = token.toUpperCase().replace(/-/g, '_');
+
+        if (upper === 'HELLO' || upper === 'HI') return byName('wave') || 'wave';
+        if (upper === 'ME' || upper === 'YOU' || upper === 'NAME') return byName('pockets') || 'pockets';
+        if (upper === 'GOOD' || upper === 'THANK_YOU') return byName('shrug') || 'shrug';
+        if (upper === 'GO' || upper === 'WALK' || upper === 'COLLEGE') return byName('walk') || 'walk';
+
+        const exact = animations.find(a => a.name.toLowerCase() === token.toLowerCase());
+        if (exact) return exact.name;
+        return animations.find(a => !a.name.toLowerCase().includes('idle'))?.name || 'idle';
+    }, [animations]);
+
+    const playIdle = useCallback(() => {
+        const idle = actions['idle'] || actions['Idle'];
+        if (idle) idle.reset().fadeIn(0.5).play();
+    }, [actions]);
+
+    // Self-referencing step function, stored in a ref so timers always call the latest version
+    const processNextRef = useRef<() => void>(() => {});
     useEffect(() => {
-        if (tokens.length > queue.current.length) {
-            const newTokens = tokens.slice(queue.current.length);
-            queue.current = [...queue.current, ...newTokens];
-            if (!isProcessing.current) processNext();
-        }
-    }, [tokens]);
+        processNextRef.current = () => {
+            const nextIdx = currentIdx.current + 1;
 
-    const processNext = () => {
-        const nextIdx = currentIdx.current + 1;
-
-        if (nextIdx < queue.current.length) {
-            isProcessing.current = true;
-            const token = queue.current[nextIdx];
-            currentIdx.current = nextIdx;
-            setActiveIdx(nextIdx);
-            onTokenFinished(nextIdx);
-
-            console.log(`[SignModel] Processing token: ${token}`);
-
-            let animName = 'idle';
-            const upper = token.toUpperCase();
-
-            // Skip single alphabet letters — handled by 2D overlay in Dashboard
-            if (upper.length === 1 && /[A-Z]/.test(upper)) {
-                setTimeout(processNext, 50);
+            if (nextIdx >= queue.current.length) {
+                isProcessing.current = false;
+                playIdle();
                 return;
             }
 
-            if (upper === 'HELLO' || upper === 'HI') {
-                animName = animations.find(a => a.name.toLowerCase().includes('wave'))?.name || 'wave';
-            } else if (upper === 'ME' || upper === 'YOU' || upper === 'NAME') {
-                animName = animations.find(a => a.name.toLowerCase().includes('pockets'))?.name || 'pockets';
-            } else if (upper === 'GOOD' || upper === 'THANK_YOU') {
-                animName = animations.find(a => a.name.toLowerCase().includes('shrug'))?.name || 'shrug';
-            } else if (upper === 'GO' || upper === 'WALK' || upper === 'COLLEGE') {
-                animName = animations.find(a => a.name.toLowerCase().includes('walk'))?.name || 'walk';
-            } else {
-                const found = animations.find(a => a.name.toLowerCase() === token.toLowerCase());
-                if (found) {
-                    animName = found.name;
-                } else {
-                    animName = animations.find(a => !a.name.toLowerCase().includes('idle'))?.name || 'idle';
-                }
+            isProcessing.current = true;
+            const token = queue.current[nextIdx];
+            currentIdx.current = nextIdx;
+            onTokenFinishedRef.current(nextIdx);
+
+            // Skip single alphabet letters — handled by 2D overlay in Dashboard
+            if (token.length === 1 && /[A-Z]/i.test(token)) {
+                schedule(() => processNextRef.current(), 50);
+                return;
             }
 
-            console.log(`[SignModel] Chosen animation: ${animName}`);
-
+            const animName = pickAnimation(token);
             const action = actions[animName] || actions['idle'] || actions[Object.keys(actions)[0]!];
 
-            if (action) {
-                mixer.stopAllAction();
-                action.reset()
-                    .fadeIn(0.2)
-                    .setEffectiveTimeScale(playSpeed)
-                    .setLoop(THREE.LoopOnce, 1)
-                    .play();
-
-                const duration = (action.getClip().duration / playSpeed) * 1000;
-                setTimeout(() => {
-                    action.fadeOut(0.2);
-                    setTimeout(processNext, 200);
-                }, duration);
-            } else {
-                setTimeout(processNext, 500);
+            if (!action) {
+                schedule(() => processNextRef.current(), 500);
+                return;
             }
-        } else {
-            isProcessing.current = false;
-            const idle = actions['idle'] || actions['Idle'];
-            if (idle) idle.reset().fadeIn(0.5).play();
+
+            const speed = playSpeedRef.current;
+            mixer.stopAllAction();
+            action.reset()
+                .fadeIn(0.2)
+                .setEffectiveTimeScale(speed)
+                .setLoop(THREE.LoopOnce, 1)
+                .play();
+
+            const duration = (action.getClip().duration / speed) * 1000;
+            schedule(() => {
+                action.fadeOut(0.2);
+                schedule(() => processNextRef.current(), 200);
+            }, duration);
+        };
+    }, [actions, mixer, pickAnimation, playIdle, schedule]);
+
+    // Sync the queue with incoming tokens. Tokens can be appended (new speech),
+    // replaced (AI gloss arriving after the local fallback) or cleared (reset).
+    useEffect(() => {
+        if (tokens.length === 0) {
+            clearTimers();
+            queue.current = [];
+            currentIdx.current = -1;
+            if (isProcessing.current) {
+                isProcessing.current = false;
+                mixer.stopAllAction();
+                playIdle();
+            }
+            return;
         }
-    };
+
+        const common = commonPrefixLength(queue.current, tokens);
+        queue.current = [...tokens];
+
+        // If tokens we already played (or are playing) changed, continue from the first changed one
+        if (currentIdx.current >= common) {
+            currentIdx.current = common - 1;
+        }
+
+        if (!isProcessing.current) processNextRef.current();
+    }, [tokens, clearTimers, mixer, playIdle]);
+
+    useEffect(() => clearTimers, [clearTimers]);
 
     return (
         <group position={[0, -2, 0]} scale={2.5}>
@@ -122,4 +168,4 @@ export default function SignModel({ tokens, playSpeed, onTokenFinished, color }:
     );
 }
 
-useGLTF.preload('https://s3-us-west-2.amazonaws.com/s.cdpn.io/1376484/stacy_lightweight.glb');
+useGLTF.preload(MODEL_URL);
