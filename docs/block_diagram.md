@@ -35,7 +35,7 @@ graph TB
     end
 
     subgraph AI_SERVICE["🧠 AI Service"]
-        CLAUDE["Anthropic Claude API<br/>─────────────────<br/>• Model: claude-3.5-haiku<br/>• English → ASL Gloss<br/>• Topic-Comment reordering<br/>• Name fingerspelling"]
+        CLAUDE["Anthropic Claude API<br/>─────────────────<br/>• Model: claude-haiku-5-5 (override with ANTHROPIC_MODEL)<br/>• English → ASL Gloss<br/>• Topic-Comment reordering<br/>• Name fingerspelling"]
     end
 
     subgraph ASSETS["📦 Static Assets"]
@@ -131,7 +131,7 @@ sequenceDiagram
 | **Framework** | Next.js 16 (App Router) |
 | **UI Library** | React 19 |
 | **3D Rendering** | Three.js + React Three Fiber + Drei |
-| **AI Translation** | Anthropic Claude 3.5 Haiku |
+| **AI Translation** | Anthropic Claude Haiku 5.5 |
 | **Speech Input** | Web Speech API (browser-native) |
 | **Icons** | Lucide React |
 | **Language** | TypeScript |
