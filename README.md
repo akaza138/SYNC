@@ -34,3 +34,9 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Deploying (Vercel)
+
+1. Import this repo at https://vercel.com/new (framework: Next.js, defaults are fine).
+2. Add these Environment Variables before the first deploy: `ANTHROPIC_API_KEY`, `APP_LOGIN_EMAIL`, `APP_LOGIN_PASSWORD`, `AUTH_SECRET` (16+ random chars, e.g. `openssl rand -hex 32`).
+3. Deploy. The app and `/api/translate` are only reachable after logging in, so the API key can't be spent by strangers.
