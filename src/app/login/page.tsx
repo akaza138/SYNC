@@ -43,10 +43,6 @@ function CameraSetup() {
   return null;
 }
 
-/* ── Credentials (change these as needed) ────────────────────────── */
-const VALID_EMAIL = 'admin@vcreation.com';
-const VALID_PASSWORD = 'vcreation123';
-
 /* ── Main page ───────────────────────────────────────────────────── */
 export default function LoginPage() {
   const router = useRouter();
@@ -56,19 +52,27 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      if (email === VALID_EMAIL && password === VALID_PASSWORD) {
-        sessionStorage.setItem('vcreation_auth', '1');
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      if (res.ok) {
         router.push('/');
-      } else {
-        setError('Invalid email or password.');
-        setLoading(false);
+        router.refresh();
+        return;
       }
-    }, 600);
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || 'Invalid email or password.');
+    } catch {
+      setError('Could not reach the server. Please try again.');
+    }
+    setLoading(false);
   };
 
   return (
